@@ -113,9 +113,10 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
 
 - **Unit of deploy:** a project folder / repo = one app.
 - **Auto-detection** of app shape:
-  - *Static* (raw HTML/CSS/JS or a built SPA) → served from edge/CDN.
-  - *Full-stack JS/TS* (Next.js, Vite + `/api`, or a single server file) → static to CDN, server to microVM.
-  - *Backend API* (Python/Node service) → microVM; optional static frontend attached.
+  - *Static* (raw HTML/CSS/JS or a built SPA) → served by Nook's in-VM web server inside the app's microVM.
+  - *Full-stack JS/TS* (Next.js, Vite + `/api`, or a single server file) → one microVM runs both: static files are served directly, server code runs as a process, behind the in-VM reverse proxy (see "In-VM reverse proxy" below).
+  - *Backend API* (Python/Node service) → microVM; optional static frontend served from the same microVM.
+  - **No CDN/edge in v1.** Everything for an app runs in one microVM (see §14 for the CDN as a possible future paid lever).
 - **Supported runtimes (v1):** **TypeScript/JavaScript** and **Python**. Anything else → route to Tier 2.
 - **Detection signals:** `package.json` (Node/JS; inspect deps/scripts), `requirements.txt` / `pyproject.toml` (Python), root `index.html` with no build (static).
 - **Override manifest** `smallapp.json` (optional, agent-writable) removes all ambiguity:
@@ -129,6 +130,21 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
   ```
 - **Output:** a live shareable URL (see §7.5) with permissions applied.
 
+**In-VM reverse proxy — [PROPOSED]**
+
+Each Tier 1 microVM runs a small Nook-supplied supervisor (`nook-init`) that includes a lightweight reverse proxy. This is what makes a frontend + backend app behave as one unit.
+
+1. The platform router (control plane) sends every request for the app's URL to **one port** on the app's microVM. It knows nothing about `/` vs `/api`.
+2. If the microVM is asleep (snapshotted), that single request restores it. **Frontend and backend wake together** because they live in the same VM; there is nothing to wake separately.
+3. On boot, `nook-init` starts the app's processes (e.g. the Python API on an internal port such as 8001, and a Node frontend server on 3000 if there is one).
+4. The in-VM proxy listens on the public port and routes by path using the `routes` map (from detection or `smallapp.json`):
+   - static paths → files served directly from disk (no process needed),
+   - `/api/*` → `127.0.0.1:8001`,
+   - `/` → the frontend process, if any.
+5. The proxy returns responses to the router, which returns them to the user.
+
+Properties: one wake-up, one URL, one auth check (done by the platform router before the request reaches the VM). Mixed-language apps (e.g. Vite frontend + FastAPI backend) work because `nook-init` just starts N processes; it does not care about language.
+
 ### 7.2 Tier 2 — bring-your-own-container — [LOCKED]
 
 - **Accepts both** (a) a **Dockerfile-from-source** (Nook builds it) and (b) a **prebuilt image** from a registry (Nook pulls it).
@@ -136,6 +152,21 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
 - **Store + scan:** built/pulled image is stored in a registry and **vulnerability-scanned** (Trivy/Grype-class) before it is allowed to run.
 - **Run:** image is flattened to an ext4 rootfs and booted as a Firecracker microVM (**Option A**), with Nook supplying the kernel + a minimal init that reads the OCI config (Entrypoint/Cmd/Env/WorkingDir) and execs the app. **No container runtime / CRI in the serving path.**
 - To a Colleague, a Tier 2 app is indistinguishable from a Tier 1 app.
+
+**Tier 2 limitations — [LOCKED]**
+
+1. **One process.** Nook's minimal init reads the image's OCI config (Entrypoint/Cmd) and execs **exactly one** process. It is not a process supervisor and does not start multiple processes.
+2. **One port.** Nook routes all traffic to a **single port**. It is declared, in priority order, by `smallapp.json` (`"port"`), the image's `EXPOSE`, or the `PORT` env var (default `8080`). Nook injects `PORT` at runtime.
+3. **No CDN/edge.** Static files in the image are served by the app itself from inside the microVM.
+
+**Guide for multi-component apps (frontend + backend) on Tier 2**
+
+If your image contains more than one component, you must combine them behind one entry process yourself:
+
+- **Recommended — reverse proxy as the single process.** Run nginx or Caddy as the container's Entrypoint. It listens on `$PORT`, serves the built frontend files, and proxies `/api` to the backend. Start the backend from a small entrypoint script (`backend & exec nginx -g 'daemon off;'`) or use a supervisor (`supervisord`, `s6-overlay`, `tini` + script).
+- **Alternative — let the backend serve the frontend.** Build the frontend in an earlier Docker stage, copy the output into the backend image, and have FastAPI/Express serve it as static files. One process, one port; no proxy needed.
+- **Rules of thumb:** bind to `0.0.0.0:$PORT`, not `localhost`; keep the entry process in the foreground; if any child process dies, exit non-zero so Nook restarts the VM; log to stdout/stderr.
+- If this feels heavy, check whether the app fits **Tier 1**, where Nook does this wiring for you.
 
 ### 7.3 Deploy input methods — [LOCKED]
 
@@ -153,7 +184,7 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
 ### 7.5 URLs, networking & sharing — [LOCKED]
 
 - Each app gets an instant URL: **[PROPOSED]** `https://<app>.<team>.nook.<tld>`.
-- One URL fronts the whole app: `/` → static UI, `/api/*` → backend microVM.
+- One URL fronts the whole app. The platform router forwards all requests to the app's single microVM port; path-based routing (`/` → UI, `/api/*` → backend) happens inside the microVM (§7.1 in-VM reverse proxy for Tier 1; the user's own entry process for Tier 2).
 - **Scale-to-zero:** idle apps are paused/snapshotted; next request restores/relaunches. Small software is mostly idle, so idle cost ≈ zero.
 - **Sharing model:** a link + permission scope (see §7.6).
 
@@ -202,7 +233,7 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
                                          │
                          ┌───────────────┴───────────────┐
                          │  SQLite-per-app  •  Secrets     │
-                         │  •  Object/edge static assets    │
+                         │  (static files live in the rootfs)│
                          └─────────────────────────────────┘
 ```
 
@@ -302,6 +333,7 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 
 - **Enterprise on-prem** via **Kata Containers** as a K8s `RuntimeClass` (kept in back pocket).
 - **firecracker-containerd** to borrow containerd's image caching/lazy-pull if DIY image handling hurts.
+- **CDN/edge static serving** and **always-on / long-warm VMs** as optional **paid levers** (per-app settings such as `idle_timeout`, `static_edge`), tied to the pricing model decision (§15 #1). Removed from v1 because small internal apps get negligible cost/latency benefit.
 - **V8 isolates** as a cheaper runtime tier for the simplest static/JS apps.
 - More runtimes, git-push, browser editor, templates/marketplace, richer datastores.
 
@@ -316,6 +348,8 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 5. **Secrets UX** (§7.7) — confirm inclusion in v1.
 6. **Egress policy** — v1 default-deny or deferred?
 7. **Design partners** — which 3–5 teams do we build M6 around?
+8. **Pricing model: plans vs pay-as-you-go vs hybrid** — decides whether warm/always-on and CDN are plan features or metered add-ons (§14).
+9. **Tier 1 detection of mixed/monorepo apps** — scan subfolders? Component-list `smallapp.json`? What error does the agent get when detection is ambiguous?
 
 ---
 
