@@ -170,6 +170,15 @@ If your image contains more than one component, you must combine them behind one
 - **Rules of thumb:** bind to `0.0.0.0:$PORT`, not `localhost`; keep the entry process in the foreground; if any child process dies, exit non-zero so Nook restarts the VM; log to stdout/stderr.
 - If this feels heavy, check whether the app fits **Tier 1**, where Nook does this wiring for you.
 
+**Advanced-user guide as a deliverable — [PROPOSED]**
+
+The guidance above ships as a published docs page, "Bring your own container: multi-process apps", not only as PRD text.
+
+- **Content:** copy-paste examples for an nginx + backend `Dockerfile`, a Caddy variant, and a "backend serves the frontend" multi-stage build.
+- **Discoverability:** linked from the "advanced" toggle in the dashboard and from the CLI's `--container` help.
+- **Contextual errors:** if a deploy fails because a child process died or nothing is listening on `$PORT`, the error message links to the guide.
+- **Agent-readable:** also exposed through the MCP deploy tool, so a builder's agent can read it and write a correct Dockerfile itself.
+
 ### 7.3 Deploy input methods — [LOCKED]
 
 - **Primary — agent-native CLI / MCP:** the builder's agent calls a Nook deploy tool and pastes back a URL. No dashboard, no git required. This is the "agent deploys for you" magic moment.
