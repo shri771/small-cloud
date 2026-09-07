@@ -185,6 +185,21 @@ The guidance above ships as a published docs page, "Bring your own container: mu
 - **Secondary — drag-and-drop upload:** upload a folder in the browser, get a URL. The non-technical fallback.
 - **[OPEN]** Git-push-to-deploy and a browser editor are explicitly deferred (candidates for later phases).
 
+### 7.3.1 Updating a deployed app — [PROPOSED]
+
+Shipping v1 is only half the job; builders will iterate on the same app many times. An update is a **redeploy of the same app**, not a new app.
+
+- **Same identity.** Deploying again from the same project (via the CLI/MCP, or by re-uploading) targets the existing app. The **URL, permission scope, secrets and SQLite data are all preserved**. Colleagues keep using the same link.
+- **How Nook knows it's an update.** The app is identified by an app name/ID, stored in a local `.nook` file (or `smallapp.json`) created on first deploy. `nook deploy` in that folder updates it; `nook deploy --new` creates a separate app.
+- **Pipeline.** The same as a first deploy (§8.3): Tier 1 detect → build rootfs from the new source; Tier 2 build or pull → scan → flatten. Only the rootfs changes.
+- **Immutable versions.** Every deploy creates a new numbered **version** (rootfs + config). Versions are never edited in place.
+- **Safe cutover.** Nook builds and boots the new version first and runs a **health check** (the app answers on its port). Only then does the router switch traffic to it. If the build, scan or health check fails, the **old version keeps serving** and the deploy returns an error.
+- **Rollback.** The builder can revert to a previous version in one command (`nook rollback`, optionally `--to <version>`) or from the dashboard. Nook keeps the last N versions (**[OPEN]** N).
+- **Data and schema.** SQLite data is **not** reset on update. A rollback does not roll back data, so builders must keep schema changes backward-compatible. This is a documented caveat, not something Nook solves in v1.
+- **Running instances.** The microVM running the old version is drained and replaced. A sleeping app simply restores from the new version's snapshot on the next request; the old snapshot is discarded.
+- **Permissions.** Only Editors and Owners can redeploy (§7.6).
+- **Config-only changes.** Changing secrets or env vars (§7.7) restarts the app on the same version without a rebuild.
+
 ### 7.4 Data store — [LOCKED]
 
 - **Zero-config SQLite-per-app** (LibSQL/Turso-style) in v1.
@@ -298,6 +313,13 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 2. Agent adds a `Dockerfile`; deploy via CLI with `--container` (or auto-fallback when Tier 1 detection can't satisfy deps).
 3. Nook builds (sandboxed) → scans → runs as a microVM. Same URL/sharing/data experience.
 
+### 10.4 Builder updates a deployed tool
+1. A colleague asks for a change; the builder has their agent edit the code.
+2. Says "redeploy it." Agent calls Nook's deploy tool from the same project folder.
+3. Nook recognizes the existing app, builds a new version, boots it, and passes the health check.
+4. Traffic switches to the new version. The URL, permissions and data are unchanged; colleagues just see the new behavior.
+5. If something is wrong, the builder runs `nook rollback` and the previous version serves again.
+
 ---
 
 ## 11. MVP scope — [LOCKED: Full two-tier v1]
@@ -361,6 +383,7 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 7. **Design partners** — which 3–5 teams do we build M6 around?
 8. **Pricing model: plans vs pay-as-you-go vs hybrid** — decides whether warm/always-on and CDN are plan features or metered add-ons (§14).
 9. **Tier 1 detection of mixed/monorepo apps** — scan subfolders? Component-list `smallapp.json`? What error does the agent get when detection is ambiguous?
+10. **Update/redeploy details** (§7.3.1) — how many versions to retain, how an app is bound to a project folder (`.nook` file vs `smallapp.json`), health-check definition, and whether schema migrations get any platform support after v1.
 
 ---
 
