@@ -134,14 +134,16 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
 
 Each Tier 1 microVM runs a small Nook-supplied supervisor (`nook-init`) that includes a lightweight reverse proxy. This is what makes a frontend + backend app behave as one unit.
 
-1. The platform router (control plane) sends every request for the app's URL to **one port** on the app's microVM. It knows nothing about `/` vs `/api`.
-2. If the microVM is asleep (snapshotted), that single request restores it. **Frontend and backend wake together** because they live in the same VM; there is nothing to wake separately.
-3. On boot, `nook-init` starts the app's processes (e.g. the Python API on an internal port such as 8001, and a Node frontend server on 3000 if there is one).
-4. The in-VM proxy listens on the public port and routes by path using the `routes` map (from detection or `smallapp.json`):
-   - static paths → files served directly from disk (no process needed),
-   - `/api/*` → `127.0.0.1:8001`,
-   - `/` → the frontend process, if any.
-5. The proxy returns responses to the router, which returns them to the user.
+**Request flow**
+
+1. A visitor opens `myapp.team.nook.io`. Nook's platform router checks auth, then forwards the request to the app's single microVM port. The router knows nothing about `/` vs `/api`.
+2. If the VM is asleep, that one request restores the snapshot. The frontend and backend come up together because they live in the same VM, so there is nothing to wake separately.
+3. Inside the VM, `nook-init` starts the app's processes, for example the Python API on `:8001` and a Node frontend server on `:3000`, if the app has one.
+4. A small in-VM reverse proxy listens on the public port and routes by path, using the `routes` map from detection or `smallapp.json`:
+   - Static files are served straight from disk, with no process needed.
+   - `/api/*` goes to `127.0.0.1:8001`.
+   - `/` goes to the frontend process, if there is one.
+5. The response goes back through the router to the user.
 
 Properties: one wake-up, one URL, one auth check (done by the platform router before the request reaches the VM). Mixed-language apps (e.g. Vite frontend + FastAPI backend) work because `nook-init` just starts N processes; it does not care about language.
 
