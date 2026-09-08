@@ -116,9 +116,9 @@ The saved disk *is* the artifact. It is what lets Nook scale to zero, restart af
 move to another host, run several copies, and roll back to a previous version. Building in the
 running VM would still require saving its disk at the end, which produces the same image.
 
-## Tier 2
+## Container Deploy
 A Dockerfile or prebuilt image is built/pulled in a sandbox, scanned, then **flattened to an
-ext4 `app.img`** and stored exactly like a Tier 1 image. From there the path is identical.
+ext4 `app.img`** and stored exactly like a Source Deploy image. From there the path is identical.
 
 ## Updates
 Every deploy creates a new immutable version and a new `app.img`. Traffic switches only after

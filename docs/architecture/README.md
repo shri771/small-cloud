@@ -20,8 +20,8 @@ Detailed architecture for Nook, expanding PRD §8. The PRD stays the source of t
 
 ## The core idea in one paragraph
 
-Both tiers produce the same artifact: an **ext4 root filesystem image (`app.img`)**. Tier 1 builds
-it from source using a YAML spec and Nook-owned base images; Tier 2 flattens a user's container
+Both deploy paths produce the same artifact: an **ext4 root filesystem image (`app.img`)**. Source Deploy builds
+it from source using a YAML spec and Nook-owned base images; Container Deploy flattens a user's container
 image into it. The image is stored in object storage with its version tracked in a database. To run
 an app, a Nook-operated Firecracker host attaches the image as the VM's disk, boots Nook's kernel,
 and starts `nook-init`, which launches the app's processes and an in-VM reverse proxy.
