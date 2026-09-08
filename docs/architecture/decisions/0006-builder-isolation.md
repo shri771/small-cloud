@@ -16,7 +16,7 @@ user's build commands.
    still be saved afterwards.
 
 ## Recommendation
-Option 1 for Tier 1, with builders getting no store credentials and a controlled egress/package
+Option 1 for Source Deploy, with builders getting no store credentials and a controlled egress/package
 cache path (open).
 
 ## Open

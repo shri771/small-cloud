@@ -50,7 +50,7 @@ Distilled from the "A Cloud for Small Software" thesis:
 2. **Make sharing Google-Doc-simple**: a link + org-scoped permissions.
 3. **Run arbitrary, untrusted, agent-generated code safely** via per-app microVM isolation.
 4. **Serve both technical builders and non-technical colleagues** from one product.
-5. **Support environment customization** for the apps that need it (Tier 2).
+5. **Support environment customization** for the apps that need it (Container Deploy).
 6. **Be agent-native**: the primary deploy path is "the agent deploys for you."
 
 ### 3.2 Non-goals (for now)
@@ -91,11 +91,11 @@ Distilled from the "A Cloud for Small Software" thesis:
 
 ---
 
-## 6. Product overview — the two tiers — [LOCKED]
+## 6. Product overview — the two deploy paths — [LOCKED]
 
-Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Firecracker microVM." They differ only in *who builds that filesystem*.
+Both deploy paths **collapse onto the same runtime**: "a root filesystem booted in a Firecracker microVM." They differ only in *who builds that filesystem*.
 
-| | **Tier 1 — Source deploy (default)** | **Tier 2 — Bring-your-own-container (advanced)** |
+| | **Source Deploy (default)** | **Container Deploy — bring your own container (advanced)** |
 |---|---|---|
 | Who it's for | Everyone (90% case) | Technical builders needing a custom environment |
 | Input | App source (files/repo) | Dockerfile-from-source **or** prebuilt image |
@@ -109,7 +109,7 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
 
 ## 7. Detailed requirements
 
-### 7.1 Tier 1 — source deploy — [LOCKED]
+### 7.1 Source Deploy — [LOCKED]
 
 - **Unit of deploy:** a project folder / repo = one app.
 - **Auto-detection** of app shape:
@@ -117,7 +117,7 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
   - *Full-stack JS/TS* (Next.js, Vite + `/api`, or a single server file) → one microVM runs both: static files are served directly, server code runs as a process, behind the in-VM reverse proxy (see "In-VM reverse proxy" below).
   - *Backend API* (Python/Node service) → microVM; optional static frontend served from the same microVM.
   - **No CDN/edge in v1.** Everything for an app runs in one microVM (see §14 for the CDN as a possible future paid lever).
-- **Supported runtimes (v1):** **TypeScript/JavaScript** and **Python**. Anything else → route to Tier 2.
+- **Supported runtimes (v1):** **TypeScript/JavaScript** and **Python**. Anything else → route to Container Deploy.
 - **Detection signals:** `package.json` (Node/JS; inspect deps/scripts), `requirements.txt` / `pyproject.toml` (Python), root `index.html` with no build (static).
 - **App spec** (YAML, optional, agent-writable) replaces the earlier `smallapp.json` and removes ambiguity. It lists the app's **components** (static or server, each with its own `dir`, `runtime`, build/start commands and output) and the **routes** between them. Nook turns the spec into the rootfs. For simple apps detection generates it. Full schema and examples: [architecture/02-spec-schema.md](architecture/02-spec-schema.md). Draft shape:
   ```yaml
@@ -138,7 +138,7 @@ Both tiers **collapse onto the same runtime**: "a root filesystem booted in a Fi
 
 **In-VM reverse proxy — [PROPOSED]**
 
-Each Tier 1 microVM runs a small Nook-supplied supervisor (`nook-init`) that includes a lightweight reverse proxy. This is what makes a frontend + backend app behave as one unit.
+Each Source Deploy microVM runs a small Nook-supplied supervisor (`nook-init`) that includes a lightweight reverse proxy. This is what makes a frontend + backend app behave as one unit.
 
 **Request flow**
 
@@ -153,28 +153,28 @@ Each Tier 1 microVM runs a small Nook-supplied supervisor (`nook-init`) that inc
 
 Properties: one wake-up, one URL, one auth check (done by the platform router before the request reaches the VM). Mixed-language apps (e.g. Vite frontend + FastAPI backend) work because `nook-init` just starts N processes; it does not care about language.
 
-### 7.2 Tier 2 — bring-your-own-container — [LOCKED]
+### 7.2 Container Deploy — bring your own container — [LOCKED]
 
 - **Accepts both** (a) a **Dockerfile-from-source** (Nook builds it) and (b) a **prebuilt image** from a registry (Nook pulls it).
 - **Build is treated as untrusted** — Dockerfile `RUN` steps execute arbitrary code, so builds run in a **sandboxed builder** (rootless BuildKit or an ephemeral microVM), never on a shared privileged daemon.
 - **Store + scan:** built/pulled image is stored in a registry and **vulnerability-scanned** (Trivy/Grype-class) before it is allowed to run.
 - **Run:** image is flattened to an ext4 rootfs and booted as a Firecracker microVM (**Option A**), with Nook supplying the kernel + a minimal init that reads the OCI config (Entrypoint/Cmd/Env/WorkingDir) and execs the app. **No container runtime / CRI in the serving path.**
-- To a Colleague, a Tier 2 app is indistinguishable from a Tier 1 app.
+- To a Colleague, a Container Deploy app is indistinguishable from a Source Deploy app.
 
-**Tier 2 limitations — [LOCKED]**
+**Container Deploy limitations — [LOCKED]**
 
 1. **One process.** Nook's minimal init reads the image's OCI config (Entrypoint/Cmd) and execs **exactly one** process. It is not a process supervisor and does not start multiple processes.
 2. **One port.** Nook routes all traffic to a **single port**. It is declared, in priority order, by the app spec (a `port` field), the image's `EXPOSE`, or the `PORT` env var (default `8080`). Nook injects `PORT` at runtime.
 3. **No CDN/edge.** Static files in the image are served by the app itself from inside the microVM.
 
-**Guide for multi-component apps (frontend + backend) on Tier 2**
+**Guide for multi-component apps (frontend + backend) on Container Deploy**
 
 If your image contains more than one component, you must combine them behind one entry process yourself:
 
 - **Recommended — reverse proxy as the single process.** Run nginx or Caddy as the container's Entrypoint. It listens on `$PORT`, serves the built frontend files, and proxies `/api` to the backend. Start the backend from a small entrypoint script (`backend & exec nginx -g 'daemon off;'`) or use a supervisor (`supervisord`, `s6-overlay`, `tini` + script).
 - **Alternative — let the backend serve the frontend.** Build the frontend in an earlier Docker stage, copy the output into the backend image, and have FastAPI/Express serve it as static files. One process, one port; no proxy needed.
 - **Rules of thumb:** bind to `0.0.0.0:$PORT`, not `localhost`; keep the entry process in the foreground; if any child process dies, exit non-zero so Nook restarts the VM; log to stdout/stderr.
-- If this feels heavy, check whether the app fits **Tier 1**, where Nook does this wiring for you.
+- If this feels heavy, check whether the app fits **Source Deploy**, where Nook does this wiring for you.
 
 **Advanced-user guide as a deliverable — [PROPOSED]**
 
@@ -197,7 +197,7 @@ Shipping v1 is only half the job; builders will iterate on the same app many tim
 
 - **Same identity.** Deploying again from the same project (via the CLI/MCP, or by re-uploading) targets the existing app. The **URL, permission scope, secrets and SQLite data are all preserved**. Colleagues keep using the same link.
 - **How Nook knows it's an update.** The app is identified by an app name/ID, stored in a local `.nook` file (or the app spec) created on first deploy. `nook deploy` in that folder updates it; `nook deploy --new` creates a separate app.
-- **Pipeline.** The same as a first deploy (§8.3): Tier 1 detect → build rootfs from the new source; Tier 2 build or pull → scan → flatten. Only the rootfs changes.
+- **Pipeline.** The same as a first deploy (§8.3): Source Deploy detect → build rootfs from the new source; Container Deploy build or pull → scan → flatten. Only the rootfs changes.
 - **Immutable versions.** Every deploy creates a new numbered **version** (rootfs + config). Versions are never edited in place.
 - **Safe cutover.** Nook builds and boots the new version first and runs a **health check** (the app answers on its port). Only then does the router switch traffic to it. If the build, scan or health check fails, the **old version keeps serving** and the deploy returns an error.
 - **Rollback.** The builder can revert to a previous version in one command (`nook rollback`, optionally `--to <version>`) or from the dashboard. Nook keeps the last N versions (**[OPEN]** N).
@@ -216,7 +216,7 @@ Shipping v1 is only half the job; builders will iterate on the same app many tim
 ### 7.5 URLs, networking & sharing — [LOCKED]
 
 - Each app gets an instant URL: **[PROPOSED]** `https://<app>.<team>.nook.<tld>`.
-- One URL fronts the whole app. The platform router forwards all requests to the app's single microVM port; path-based routing (`/` → UI, `/api/*` → backend) happens inside the microVM (§7.1 in-VM reverse proxy for Tier 1; the user's own entry process for Tier 2).
+- One URL fronts the whole app. The platform router forwards all requests to the app's single microVM port; path-based routing (`/` → UI, `/api/*` → backend) happens inside the microVM (§7.1 in-VM reverse proxy for Source Deploy; the user's own entry process for Container Deploy).
 - **Scale-to-zero:** idle apps are paused/snapshotted; next request restores/relaunches. Small software is mostly idle, so idle cost ≈ zero.
 - **Sharing model:** a link + permission scope (see §7.6).
 
@@ -255,7 +255,7 @@ Shipping v1 is only half the job; builders will iterate on the same app many tim
                          │  • Auth/permissions     • Data provisioning  │
                          └───────┬───────────────────────┬──────────────┘
                                  │                        │
-                 Tier 1 build    │                        │  Tier 2 build
+                Source Deploy    │                        │  Container Deploy
              (detect → rootfs)   ▼                        ▼  (Dockerfile/img → rootfs, sandboxed + scanned)
                          ┌─────────────────────────────────────────────┐
                          │  Unified runtime: Firecracker microVMs        │
@@ -275,24 +275,24 @@ Shipping v1 is only half the job; builders will iterate on the same app many tim
 - **Control plane — Go:** deploy orchestrator, scheduler, build coordinator, router/gateway, auth, data provisioning. Chosen for a robust, concurrent infra core.
 - **Runtime substrate:** **Nook-run Firecracker hosts.** Nook supplies the kernel and `nook-init`, attaches a raw ext4 `app.img` as the VM disk, and operates scheduling, networking and snapshots. (Supersedes the earlier choice of Fly Machines; see "Why we run our own hosts" below and [ADR-0004](architecture/decisions/0004-self-run-firecracker-hosts.md).)
 - **Artifact storage:** each deploy produces an immutable `app.img`, stored in S3-style object storage with its version tracked in a database. Two stores, split logically: **internal** (base images, builder image, kernel, `nook-init`) and **user** (app images and snapshots, one namespace per team/app). Builders never hold store credentials. ([ADR-0003](architecture/decisions/0003-raw-ext4-in-object-storage.md), [ADR-0005](architecture/decisions/0005-internal-and-user-artifact-stores.md))
-- **Tier 1 build model:** Nook-owned base images (`base-node`, `base-python`) plus per-component layers, packed into ext4 with `mkfs.ext4 -d`. ([ADR-0002](architecture/decisions/0002-base-images-and-layers.md), [architecture/03-build-pipeline.md](architecture/03-build-pipeline.md))
+- **Source Deploy build model:** Nook-owned base images (`base-node`, `base-python`) plus per-component layers, packed into ext4 with `mkfs.ext4 -d`. ([ADR-0002](architecture/decisions/0002-base-images-and-layers.md), [architecture/03-build-pipeline.md](architecture/03-build-pipeline.md))
 
 **Why we run our own hosts — [LOCKED]**
 
 We store a raw ext4 `app.img` and boot it with Nook's own kernel and `nook-init` (§7.2, Option A). To our understanding, Fly Machines boot container images on a platform-supplied kernel and do not accept a raw ext4 disk or a custom kernel, so they cannot run this design. (Re-verify against Fly's current documentation.) Running our own Firecracker hosts gives us:
 - control of the kernel, init and boot path, with no container runtime in the serving path;
 - the simplest and fastest boot and snapshot restore, since the image attaches directly as the disk;
-- one artifact format for both tiers (Tier 2 images are flattened to ext4 and stored the same way);
+- one artifact format for both deploy paths (Container Deploy images are flattened to ext4 and stored the same way);
 - control of unit economics at scale and no dependence on a vendor's image-only model.
 
 Trade-off: Nook takes on the hypervisor operations layer that a managed host would have handled: a KVM-capable host fleet and patching, a scheduler, per-VM networking, snapshot storage, an image cache, and capacity planning. v1 takes longer as a result. Where the hosts run is still open (§15).
 
 Detailed component architecture: [architecture/](architecture/README.md).
 
-### 8.3 Deploy flow (both tiers)
+### 8.3 Deploy flow (both deploy paths)
 
 1. Input arrives (agent CLI/MCP, or drag-drop).
-2. **Tier 1:** resolve the app spec (user-written or detected) → build rootfs from source in a sandboxed builder. **Tier 2:** build (sandboxed) or pull image → flatten to rootfs. Both → scan → store `app.img` as a new version.
+2. **Source Deploy:** resolve the app spec (user-written or detected) → build rootfs from source in a sandboxed builder. **Container Deploy:** build (sandboxed) or pull image → flatten to rootfs. Both → scan → store `app.img` as a new version.
 3. (Optional) pre-boot + **snapshot** for fast cold-start.
 4. On request: a Nook host fetches `app.img` (or uses its cache), then launches/restores a **Firecracker microVM**, attaching rootfs + network + SQLite binding + secrets.
 5. Router maps the app subdomain → the microVM.
@@ -307,7 +307,7 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 ## 9. Security model (defense in depth) — [LOCKED principles]
 
 1. **Sandboxed build** — building untrusted source/Dockerfiles happens in rootless BuildKit or an ephemeral microVM.
-2. **Image/dependency scan** — vulnerability gate before run (Tier 2 especially).
+2. **Image/dependency scan** — vulnerability gate before run (Container Deploy especially).
 3. **microVM boundary** — every app runs in its own Firecracker microVM with its own kernel (the core wall that makes non-technical arbitrary-code sharing safe).
 4. **Jailer + seccomp** — contain even a compromised VMM.
 5. **[PROPOSED] Egress policy** — default-deny outbound per app, allowlist as needed (stops data exfiltration / internal attacks).
@@ -328,9 +328,9 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 1. Opens the link → Google SSO → in.
 2. Uses the tool. State persists (SQLite). Done.
 
-### 10.3 Tier 2 custom environment
+### 10.3 Container Deploy custom environment
 1. Builder's app needs a system binary.
-2. Agent adds a `Dockerfile`; deploy via CLI with `--container` (or auto-fallback when Tier 1 detection can't satisfy deps).
+2. Agent adds a `Dockerfile`; deploy via CLI with `--container` (or auto-fallback when Source Deploy detection can't satisfy deps).
 3. Nook builds (sandboxed) → scans → runs as a microVM. Same URL/sharing/data experience.
 
 ### 10.4 Builder updates a deployed tool
@@ -342,11 +342,11 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 
 ---
 
-## 11. MVP scope — [LOCKED: Full two-tier v1]
+## 11. MVP scope — [LOCKED: Full two-path v1]
 
 **In scope for v1:**
-- **Tier 1** source deploy, **both runtimes** (TS/JS **and** Python), auto-detect + YAML app spec.
-- **Tier 2** BYO container: **both** Dockerfile-from-source and prebuilt image, sandboxed build + scan, image→microVM.
+- **Source Deploy** source deploy, **both runtimes** (TS/JS **and** Python), auto-detect + YAML app spec.
+- **Container Deploy** BYO container: **both** Dockerfile-from-source and prebuilt image, sandboxed build + scan, image→microVM.
 - **Deploy inputs:** agent CLI/MCP **and** drag-and-drop upload.
 - **Data:** zero-config SQLite-per-app.
 - **Auth:** Google/Microsoft SSO with org-scoped sharing + permission scopes.
@@ -363,10 +363,10 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 | Phase | Goal | Key deliverables |
 |---|---|---|
 | **M0 — Spike** | Prove `app.img`→microVM on a Nook host | Build a hardcoded app into an ext4 `app.img`, store it, boot it as a Firecracker microVM on one Nook-run host, get a URL (**[OPEN]** host location, §15 #11) |
-| **M1 — Tier 1 loop** | Source → URL | Auto-detect (TS/JS), CLI deploy, router, SSO login |
+| **M1 — Source Deploy loop** | Source → URL | Auto-detect (TS/JS), CLI deploy, router, SSO login |
 | **M2 — Stateful + shareable** | Real tools | SQLite-per-app, secrets, org-scoped permissions |
 | **M3 — Python + drag-drop** | Broaden input | Python runtime, drag-and-drop upload |
-| **M4 — Tier 2** | Custom envs | Sandboxed build (Dockerfile + image), scan, image→microVM |
+| **M4 — Container Deploy** | Custom envs | Sandboxed build (Dockerfile + image), scan, image→microVM |
 | **M5 — Agent-native + OSS** | The magic + wedge | MCP deploy tool, published open-source CLI/SDK |
 | **M6 — Polish + beta** | Design-partner ready | Dashboard, scale-to-zero tuning, onboarding |
 
@@ -403,7 +403,7 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 6. **Egress policy** — v1 default-deny or deferred?
 7. **Design partners** — which 3–5 teams do we build M6 around?
 8. **Pricing model: plans vs pay-as-you-go vs hybrid** — decides whether warm/always-on and CDN are plan features or metered add-ons (§14).
-9. **Tier 1 detection of mixed/monorepo apps** — [PROPOSED] explicit `dir:` per component, conventional folder names as defaults, and a structured error with a draft spec when ambiguous (ADR-0007). Still to confirm: monorepo depth, workspaces, whether v1 caps server components.
+9. **Source Deploy detection of mixed/monorepo apps** — [PROPOSED] explicit `dir:` per component, conventional folder names as defaults, and a structured error with a draft spec when ambiguous (ADR-0007). Still to confirm: monorepo depth, workspaces, whether v1 caps server components.
 10. **Update/redeploy details** (§7.3.1) — how many versions to retain, how an app is bound to a project folder (`.nook` file vs the app spec), health-check definition, and whether schema migrations get any platform support after v1.
 11. **Host location** (§8.2, ADR-0008) — bare metal vs cloud instances with nested virtualization; provider and regions; fleet size for M0.
 12. **Builder isolation** (§9, ADR-0006) — ephemeral microVM (recommended) vs rootless container vs build-in-run-VM; egress/package-cache path for builds; build limits.
@@ -419,13 +419,13 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 | 1 | Product / name | **Nook** — cloud for small software |
 | 2 | Audience | Small teams; builder wedge → all colleagues |
 | 3 | Business model | Open-core SaaS (hosted business + OSS CLI/SDK/runtime) |
-| 4 | Deploy model | Two tiers, unified on microVMs |
-| 5 | Tier 1 | Source deploy, auto-detect, TS/JS + Python, YAML app spec (replaces `smallapp.json`) |
-| 6 | Tier 2 | BYO container — Dockerfile **and** prebuilt image → image→microVM |
+| 4 | Deploy model | Two deploy paths, unified on microVMs |
+| 5 | Source Deploy | Source deploy, auto-detect, TS/JS + Python, YAML app spec (replaces `smallapp.json`) |
+| 6 | Container Deploy | BYO container — Dockerfile **and** prebuilt image → image→microVM |
 | 7 | Isolation | Firecracker microVMs (Option A, no CRI in serving path) |
 | 8 | Host | **Nook-run Firecracker hosts** (supersedes Fly Machines; ADR-0004) |
 | 9 | Deploy input | Agent CLI/MCP + drag-and-drop |
 | 10 | Data store | Zero-config SQLite-per-app (v1) |
 | 11 | Auth | Google/Microsoft SSO, org-scoped sharing |
 | 12 | Platform stack | TypeScript (product surface) + Go (control plane) |
-| 13 | MVP scope | Full two-tier v1 |
+| 13 | MVP scope | Full two-path v1 |

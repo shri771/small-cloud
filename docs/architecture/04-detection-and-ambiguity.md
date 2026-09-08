@@ -54,4 +54,4 @@ Components are located by explicit `dir:` in the spec; conventional folder names
 - Does detection scan deeper than one subfolder level (monorepos with `apps/*`, `packages/*`)?
 - How are monorepo workspaces (npm/pnpm workspaces) handled?
 - Whether the CLI prompt for humans ships in v1 or only the structured error.
-- Fallback to Tier 2 when no supported runtime is detected.
+- Fallback to Container Deploy when no supported runtime is detected.
