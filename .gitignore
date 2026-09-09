@@ -1,0 +1,2 @@
+# Crash dumps (e.g. the marksman language server crashing inside Neovim)
+core.[0-9]*
