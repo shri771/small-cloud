@@ -32,7 +32,7 @@ disk and the VM's kernel mounts it as `/`.
    artifact store, and records a new version in the DB (digest, spec hash, size).
 8. **Boot.** A host fetches the image (or uses its cache), attaches it as the VM disk, and boots.
 
-## Worked example 1: JS frontend + Python backend
+## Worked example 1: JS frontend + Python backend 
 
 Spec: [02-spec-schema.md](02-spec-schema.md) first example.
 
@@ -89,8 +89,8 @@ mkfs.ext4 -d /stage -L nook-root app.img      # 2) format it as ext4 AND copy /s
 - `app.img` does not exist beforehand; `truncate` creates it. It is just a file.
 - `mkfs.ext4 -d` populates the filesystem from a directory without mounting and without root.
 - `SIZE` = size of `/stage` plus headroom (logs, temp files). Exact policy is a detail to
-  settle in implementation. These commands need only a Linux shell; they do not need a microVM.
-  The microVM exists for *isolation of untrusted build steps*, not for `truncate`/`mkfs`.
+settle in implementation. These commands need only a Linux shell; they do not need a microVM.
+The microVM exists for *isolation of untrusted build steps*, not for `truncate`/`mkfs`.
 
 ## Base images
 `base-node`, `base-python`: an OS userland + runtime, built by **Nook's CI** (not per deploy),

@@ -41,7 +41,8 @@ their own artifact namespace. Egress policy is enforced at the host network laye
 **Open**, PRD §15 #6).
 
 ## Open questions
-- Hosting: bare-metal provider vs cloud instances with nested virtualization; region strategy
+- Hosting: small-PC development host vs cloud instances with nested virtualization; provider and
+  region strategy
   (ADR-0008).
 - Snapshot storage: local disk vs object store, and restore latency targets.
 - Host fleet size for M0 and how many apps per host.

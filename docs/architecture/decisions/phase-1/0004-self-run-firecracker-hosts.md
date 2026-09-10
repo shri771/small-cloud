@@ -12,7 +12,7 @@ re-verified against Fly's current documentation.) ADR-0003 chose raw ext4 images
 ## Decision
 Nook runs its own Firecracker hosts. Nook supplies the guest kernel and `nook-init`, attaches
 `app.img` as the VM disk, and operates snapshots, networking and scheduling
-([05-runtime-hosts.md](../05-runtime-hosts.md)).
+([05-runtime-hosts.md](../../05-runtime-hosts.md)).
 
 ## Consequences
 - **Gained:** control of kernel/init/boot, direct disk attach, snapshot control, cost control at
