@@ -8,7 +8,7 @@
 start commands.
 
 ## Decision
-Replace it with a richer **YAML** spec (see [02-spec-schema.md](../02-spec-schema.md)) that
+Replace it with a richer **YAML** spec (see [02-spec-schema.md](../../02-spec-schema.md)) that
 lists components and routes. Nook builds a rootfs from the spec. The spec is optional for simple
 apps (detection generates it) and required when detection is ambiguous. YAML was chosen over
 JSON for comments and readability of nested structures.

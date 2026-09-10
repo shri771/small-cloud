@@ -11,7 +11,7 @@ Buildpacks.
 Option 1. Nook's CI builds `base-node` and `base-python` (OS userland + runtime). For each
 component the builder starts from the matching base, runs the component's build, stages only
 runtime files, and packs them with `nook-init` into an ext4 image
-([03-build-pipeline.md](../03-build-pipeline.md)).
+([03-build-pipeline.md](../../03-build-pipeline.md)).
 
 ## Consequences
 - Fast and cacheable; Nook controls exactly what is in the VM and how `nook-init` and the proxy

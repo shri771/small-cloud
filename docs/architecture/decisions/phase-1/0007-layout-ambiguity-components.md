@@ -14,8 +14,8 @@ too-small spec schema.
 3. **Components:** the spec describes many components (static and server) behind one public entry;
    the in-VM proxy routes by path.
 
-Details in [04-detection-and-ambiguity.md](../04-detection-and-ambiguity.md) and
-[02-spec-schema.md](../02-spec-schema.md).
+Details in [04-detection-and-ambiguity.md](../../04-detection-and-ambiguity.md) and
+[02-spec-schema.md](../../02-spec-schema.md).
 
 ## Alternatives
 - Ask-once prompt ("single folder or subfolders?") written into the spec.

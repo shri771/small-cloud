@@ -10,7 +10,7 @@ Detailed architecture for Nook, expanding PRD §8. The PRD stays the source of t
 | [03-build-pipeline.md](03-build-pipeline.md) | Spec → rootfs (`app.img`) → store → boot, with worked examples |
 | [04-detection-and-ambiguity.md](04-detection-and-ambiguity.md) | How a spec is generated from a folder, and what happens when detection can't decide |
 | [05-runtime-hosts.md](05-runtime-hosts.md) | Self-run Firecracker hosts: boot, networking, snapshots, scheduling |
-| [decisions/](decisions/) | ADR-style decision log, one file per decision |
+| [decisions/](decisions/README.md) | Decision records (ADRs), filed under the phase that needs them |
 
 ## Status legend
 
