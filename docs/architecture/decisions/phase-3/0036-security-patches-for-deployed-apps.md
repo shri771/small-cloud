@@ -5,8 +5,8 @@
 **Needed:** before Phase 3 starts. **PRD:** §15 #25.
 
 ## Context
-Every `app.img` carries its own copy of the OS files and the language runtime, and of `nook-init`
-if that is baked in (ADR-0013). [03-build-pipeline.md](../../03-build-pipeline.md) says an app
+Every `app.img` carries its own copy of the OS files, the language runtime and `nook-init`, which
+is baked into every image (ADR-0013). [03-build-pipeline.md](../../03-build-pipeline.md) says an app
 picks up a patched base on its next deploy. Small internal tools are rarely redeployed, so they
 would keep running unpatched files. The kernel is different: the host supplies it, so a new kernel
 reaches an app the next time its VM boots.

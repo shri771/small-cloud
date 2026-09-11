@@ -1,10 +1,11 @@
 # 04 — Detection and ambiguity policy
 
-Status: **Proposed** (ADR-0007). Not yet confirmed by the project owner; do not build on it.
+Status: the layout question and the absence of a cap on server components are **Accepted**
+(ADR-0007). The detection algorithm and its signals are a **Default** (ADR-0019).
 
 ## Goal
 A user (or their agent) should be able to deploy a folder without writing a spec. Detection
-produces a spec; if it cannot do so reliably, Nook must fail clearly rather than guess.
+produces a spec; if it cannot do so reliably, Nook asks the user rather than guess.
 
 ## Inputs detection looks at
 | Signal | Means |
@@ -25,9 +26,22 @@ produces a spec; if it cannot do so reliably, Nook must fail clearly rather than
 4. Anything else (both a root `package.json` and a root `requirements.txt`; several candidate
    folders; unknown layout) is **ambiguous**.
 
-## Ambiguity policy (Proposed)
-Fail the deploy with a **structured error** that includes a **draft spec**, so a human or agent
-can save it and redeploy. Nook does not silently guess a layout.
+## Layout question (Accepted)
+Nook asks the user about the layout. It does not fail and it does not guess (ADR-0007).
+
+1. Is this project a single folder, or does it have subfolders?
+2. If it has subfolders: which component lives in which folder?
+
+The answers are saved in the app spec as each component's `dir:`, so a project is asked once.
+Detection can suggest the answers, so that the user only confirms them.
+
+By default Nook asks only when the algorithm above ends in "ambiguous", so a simple app deploys
+without any question.
+
+### When nobody can answer (Default)
+A prompt needs a person at a terminal. An agent that runs the CLI or calls the MCP tool cannot
+answer one. By default the deploy then returns the same questions as a **structured error** that
+includes a **draft spec**, which the agent saves before it deploys again.
 
 ```json
 {
@@ -42,16 +56,13 @@ can save it and redeploy. Nook does not silently guess a layout.
 }
 ```
 
-For interactive humans the CLI/dashboard may render this as a prompt ("single app, or separate
-frontend/backend folders?") and write the answer into the spec. Agents (CLI/MCP) get the
-structured error.
-
-## Layout policy (Proposed)
+## Layout policy (Accepted)
 Components are located by explicit `dir:` in the spec; conventional folder names are only
-*defaults* used by detection. There is no required fixed layout.
+*suggestions* used by detection. There is no required fixed layout, and v1 does not cap the number
+of server components (ADR-0007).
 
 ## Open questions
 - Does detection scan deeper than one subfolder level (monorepos with `apps/*`, `packages/*`)?
+  This matters less now, because the user can name a folder at any depth.
 - How are monorepo workspaces (npm/pnpm workspaces) handled?
-- Whether the CLI prompt for humans ships in v1 or only the structured error.
 - Fallback to Container Deploy when no supported runtime is detected.

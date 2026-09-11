@@ -1,7 +1,8 @@
 # Nook architecture
 
-Detailed architecture for Nook, expanding PRD §8. The PRD stays the source of truth for
-*what* we build; these docs describe *how*.
+Detailed architecture for Nook, expanding PRD §8. The decision records in
+[decisions/](decisions/README.md) come first: where they and the PRD disagree, the record is
+right, and the PRD is a reference guide (ADR-0018).
 
 | Doc | What it covers |
 |---|---|
@@ -16,6 +17,8 @@ Detailed architecture for Nook, expanding PRD §8. The PRD stays the source of t
 
 - **Accepted**: decided by the project owner.
 - **Proposed**: a recommended default that the owner has not confirmed. Do not build on it yet.
+- **Default**: a small decision where the simplest option was taken. The owner has not reviewed
+  it and can change it at any time. It does not hold up the work.
 - **Open**: needs a decision; no default chosen.
 
 ## The core idea in one paragraph

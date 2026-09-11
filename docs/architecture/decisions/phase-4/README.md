@@ -12,6 +12,7 @@ All of these must be made before Phase 4 starts.
 | #17 | Limits per plan | Open | [ADR-0015](../phase-1/0015-vm-size-and-limits.md) |
 | #26 | Free-plan abuse | Open | [ADR-0039](0039-free-plan-abuse.md) |
 | #7 | Design partners | Open | [ADR-0040](0040-design-partners.md) |
+| #15 | The final product name; v1 is built as "Nook" | Open | [ADR-0009](0009-product-name.md) |
 | §7.2 | The advanced-user guide as a published page | Proposed | [ADR-0041](0041-advanced-user-guide.md) |
 | §13 | Success metrics | Proposed | [ADR-0042](0042-success-metrics.md) |
 
