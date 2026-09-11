@@ -23,4 +23,5 @@ an allowlist entry before it works.
 An app VM must not reach the host, other VMs, or the cloud provider's instance-metadata address.
 This applies from Phase 1, because the Phase 1 host is a cloud VM (ADR-0008).
 
-Package downloads during builds are a separate question (ADR-0006).
+Network access for builds is a separate question: open in Phase 1 (ADR-0006), and replaced in
+Phase 2 (ADR-0044).

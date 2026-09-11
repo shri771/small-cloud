@@ -21,4 +21,4 @@ Nook runs its own Firecracker hosts. Nook supplies the guest kernel and `nook-in
   cache, capacity planning. v1 takes longer.
 - **Changes in the PRD:** §8.1 diagram, §8.2 substrate, §8.3 step 4, §11 runtime line, M0 spike,
   §14 notes, and decision log #8.
-- Where the hosts run is a new open decision (ADR-0008).
+- Where the hosts run is decided in ADR-0008: an AWS VM with nested virtualization for Phase 1.

@@ -1,6 +1,7 @@
 # ADR-0005: Separate internal and user artifact stores (logical split)
 
-**Status:** Accepted (logical split). Physical split: **Open**.
+**Status:** Accepted (logical split). The physical split is decided for Phase 1 in ADR-0012: one
+object-storage service with separate buckets and credentials.
 
 ## Context
 Two kinds of artifacts exist: Nook's own (base images, builder image, kernel, `nook-init`) and
@@ -18,4 +19,5 @@ finished, scanned images.
 ## Consequences
 - A compromised build cannot overwrite another tenant's image or a base image.
 - Whether this is one object-storage service with separate buckets/credentials or two physically
-  separate services is still open; start with separate buckets and credentials.
+  separate services was left open here. ADR-0012 decided it for Phase 1: one service, with
+  separate buckets and credentials.

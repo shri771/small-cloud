@@ -1,8 +1,8 @@
 # 03 — Build pipeline: spec → rootfs → store → boot
 
 Status: base-image build model **Accepted** (ADR-0002); raw ext4 stored in object storage
-**Accepted** (ADR-0003). Builder isolation is **Open** (ADR-0006); this doc shows the
-*Proposed* ephemeral-microVM builder.
+**Accepted** (ADR-0003). Builder isolation is **Accepted** (ADR-0006): every build runs in a
+throwaway microVM.
 
 ## What a rootfs is
 A rootfs is the disk a microVM boots from: an OS userland, the language runtime, and your app. In
@@ -22,9 +22,11 @@ disk and the VM's kernel mounts it as `/`.
 1. **Upload.** The CLI/dashboard sends source only (no `node_modules`, `.venv`). The build happens
    on Nook's side so native dependencies compile for the VM's OS and CPU, not the user's laptop.
 2. **Resolve spec.** Use the user's spec or generate one by detection (doc 04).
-3. **Build (in the builder).** Start from the Nook base image for each component's `runtime`;
-   run `install` / `build`.
-4. **Stage.** Copy only runtime files into a staging directory.
+3. **Build (in the builder).** Unpack the Nook base image into a staging directory, enter it as
+   the root, and run `install` / `build` there, so each component is built at the path it runs
+   from (ADR-0014).
+4. **Stage.** Remove what only the build needed (package caches, dev-only dependencies). The
+   staging directory then holds exactly what the app needs to run.
 5. **Pack.** Create the ext4 image from the staging directory.
 6. **Hand off.** The builder returns `app.img` to the control plane. It holds **no** store
    credentials.
@@ -37,15 +39,21 @@ disk and the VM's kernel mounts it as `/`.
 Spec: [02-spec-schema.md](02-spec-schema.md) first example.
 
 ```bash
-# in the builder, working dir = unpacked source
-# --- component "web" (static) ---
-cd frontend && npm ci && npm run build        # → frontend/dist/
+# in the builder VM; the source is unpacked at /src
+# /stage is an unpacked copy of base-python: it becomes the image
 
-# --- component "api" (server) ---
-cd ../backend
-python -m venv /stage/app/venv
-/stage/app/venv/bin/pip install -r requirements.txt
+# --- component "web" (static): built in a separate Node root, only the output is kept ---
+cd /src/frontend && npm ci && npm run build        # → /src/frontend/dist/
+mkdir -p /stage/app && cp -r /src/frontend/dist /stage/app/web
+
+# --- component "api" (server): built inside /stage, at the path it runs from ---
+cp -r /src/backend /stage/app/api
+chroot /stage sh -c '
+  python -m venv /app/venv &&
+  /app/venv/bin/pip install --no-cache-dir -r /app/api/requirements.txt'
 ```
+The virtualenv is created at `/app/venv` inside the root, the same path it has in the VM. A
+virtualenv built at one path and moved to another does not run (ADR-0014).
 
 Staging layout (what ends up in the image):
 
@@ -67,6 +75,8 @@ cd client && npm ci && npm run build          # → client/dist/
 cd ../server && npm ci && npm run build       # tsc → server/dist/*.js
 npm prune --omit=dev                          # drop dev-only packages
 ```
+As in example 1, the server component is built inside the staging root, at `/app/api`
+(ADR-0014). The commands are shown without the `chroot` wrapper.
 
 Staging layout:
 ```
@@ -96,9 +106,17 @@ The microVM exists for *isolation of untrusted build steps*, not for `truncate`/
 `base-node`, `base-python`: an OS userland + runtime, built by **Nook's CI** (not per deploy),
 stored in the internal artifact store, read-only to builders. Updating a base (security patches)
 does not change existing app versions; apps pick up a patched base on their next deploy
-(patch cadence is **Open**).
+(the patch cadence is deferred to a later phase, ADR-0012).
 
-## Builder isolation (Proposed: ephemeral microVM)
+Two more base images cover the cases those two do not (ADR-0013, **Accepted**):
+- **A combined base** that carries both Node and Python, for an app whose server components use
+  both runtimes.
+- **A minimal base** that holds only `nook-init` and the proxy, for a static-only app. The build
+  still runs on a runtime base, because a static component needs Node to build.
+
+`nook-init` is baked into every base image, and so into every `app.img`.
+
+## Builder isolation (Accepted: ephemeral microVM)
 Because `install`/`build` run untrusted code (npm postinstall, `setup.py`), the builder is a
 throwaway Firecracker microVM:
 1. Boot from the builder image.
@@ -108,8 +126,11 @@ throwaway Firecracker microVM:
 
 Alternatives considered: rootless container builder (shared host kernel, weaker isolation) and
 build-inside-the-run-VM (weakest build/run separation; the disk must still be saved for
-restore). Package downloads should go through a controlled egress/package-cache path
-(**Open**).
+restore).
+
+Every build has a time limit and resource limits; the values are **Proposed** (ADR-0006). In
+Phase 1 a build reaches the internet without restriction to download packages. What replaces that
+is a Phase 2 decision (ADR-0044, **Open**).
 
 ## Why an image at all (vs build in the run VM)
 The saved disk *is* the artifact. It is what lets Nook scale to zero, restart after a crash,

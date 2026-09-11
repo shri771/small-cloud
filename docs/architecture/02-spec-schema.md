@@ -138,5 +138,6 @@ final image.
 
 ## Open points
 - Final file name (`nook.yaml` vs other) and whether `.nook` app-binding data lives in it (PRD §7.3.1).
-- Multiple server components are allowed by the schema; whether v1 caps this is **Open** (ADR-0007).
+- Multiple server components are allowed by the schema, and v1 does not cap them (ADR-0007,
+  **Accepted**).
 - Health check definition for safe cutover (PRD §7.3.1).

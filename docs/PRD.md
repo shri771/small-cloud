@@ -18,6 +18,8 @@ Every item below is tagged:
 
 I did not decide anything on my own. All **[LOCKED]** items came from your answers; everything else is flagged for you.
 
+**Decision records come first (ADR-0018).** What is decided in [architecture/decisions/](architecture/decisions/README.md) overrides this document, including items tagged **[LOCKED]**. This PRD is a reference guide and may lag behind a decision. A **default** in those records is a small decision where the simplest option was taken; the owner can change it at any time.
+
 ---
 
 ## 1. Summary
@@ -133,7 +135,7 @@ Both deploy paths **collapse onto the same runtime**: "a root filesystem booted 
     - { path: /api, to: api }
     - { path: /,    to: web }
   ```
-- **Ambiguity [PROPOSED]:** if detection cannot decide and there is no spec, the deploy fails with a structured error that includes a draft spec (see [architecture/04-detection-and-ambiguity.md](architecture/04-detection-and-ambiguity.md), ADR-0007).
+- **Layout question:** Nook asks once whether the project is a single folder or has subfolders and, for subfolders, which component lives in which folder. The answers are saved in the app spec, and Nook does not guess. v1 does not cap the number of server components. When nobody is at a terminal, as when an agent runs the CLI, the deploy returns the same questions with a draft spec to save (see [architecture/04-detection-and-ambiguity.md](architecture/04-detection-and-ambiguity.md), ADR-0007).
 - **Output:** a live shareable URL (see §7.5) with permissions applied.
 
 **In-VM reverse proxy — [PROPOSED]**
@@ -199,8 +201,8 @@ Shipping v1 is only half the job; builders will iterate on the same app many tim
 - **How Nook knows it's an update.** The app is identified by an app name/ID, stored in a local `.nook` file (or the app spec) created on first deploy. `nook deploy` in that folder updates it; `nook deploy --new` creates a separate app.
 - **Pipeline.** The same as a first deploy (§8.3): Source Deploy detect → build rootfs from the new source; Container Deploy build or pull → scan → flatten. Only the rootfs changes.
 - **Immutable versions.** Every deploy creates a new numbered **version** (rootfs + config). Versions are never edited in place.
-- **Safe cutover.** Nook builds and boots the new version first and runs a **health check** (the app answers on its port). Only then does the router switch traffic to it. If the build, scan or health check fails, the **old version keeps serving** and the deploy returns an error.
-- **Rollback.** The builder can revert to a previous version in one command (`nook rollback`, optionally `--to <version>`) or from the dashboard. Nook keeps the last N versions (**[OPEN]** N).
+- **Safe cutover.** Nook builds and boots the new version first and runs a **health check** (the app answers on its port). Only then does the router switch traffic to it. If the build, scan or health check fails, the **old version keeps serving** and the deploy returns an error. *Changed by ADR-0025: an app has one data disk, so the old version stops before the new one starts, and the app is offline for a few seconds.*
+- **Rollback.** The builder can revert to a previous version in one command (`nook rollback`, optionally `--to <version>`) or from the dashboard. Nook keeps the last five versions of each app (ADR-0012).
 - **Data and schema.** SQLite data is **not** reset on update. A rollback does not roll back data, so builders must keep schema changes backward-compatible. This is a documented caveat, not something Nook solves in v1.
 - **Running instances.** The microVM running the old version is drained and replaced. A sleeping app simply restores from the new version's snapshot on the next request; the old snapshot is discarded.
 - **Permissions.** Only Editors and Owners can redeploy (§7.6).
@@ -208,7 +210,7 @@ Shipping v1 is only half the job; builders will iterate on the same app many tim
 
 ### 7.4 Data store — [LOCKED]
 
-- **Zero-config SQLite-per-app** (LibSQL/Turso-style) in v1.
+- **Zero-config SQLite-per-app** (LibSQL/Turso-style) in v1. The database file lives on a data disk that belongs to the app and survives updates (ADR-0025).
 - Auto-provisioned on first deploy; connection injected as an **environment binding** — no user setup, no credentials to manage.
 - Isolated per app; backed up by the platform.
 - **[PROPOSED]** KV and managed Postgres as later add-ons for apps that outgrow SQLite.
@@ -274,8 +276,8 @@ Shipping v1 is only half the job; builders will iterate on the same app many tim
 - **Product surface — TypeScript:** React dashboard, the **CLI + SDK** (shared types), and the public REST API. Chosen for speed and to match the JS-heavy agent-app ecosystem.
 - **Control plane — Go:** deploy orchestrator, scheduler, build coordinator, router/gateway, auth, data provisioning. Chosen for a robust, concurrent infra core.
 - **Runtime substrate:** **Nook-run Firecracker hosts.** Nook supplies the kernel and `nook-init`, attaches a raw ext4 `app.img` as the VM disk, and operates scheduling, networking and snapshots. (Supersedes the earlier choice of Fly Machines; see "Why we run our own hosts" below and [ADR-0004](architecture/decisions/phase-1/0004-self-run-firecracker-hosts.md).)
-- **Artifact storage:** each deploy produces an immutable `app.img`, stored in S3-style object storage with its version tracked in a database. Two stores, split logically: **internal** (base images, builder image, kernel, `nook-init`) and **user** (app images and snapshots, one namespace per team/app). Builders never hold store credentials. ([ADR-0003](architecture/decisions/phase-1/0003-raw-ext4-in-object-storage.md), [ADR-0005](architecture/decisions/phase-1/0005-internal-and-user-artifact-stores.md))
-- **Source Deploy build model:** Nook-owned base images (`base-node`, `base-python`) plus per-component layers, packed into ext4 with `mkfs.ext4 -d`. ([ADR-0002](architecture/decisions/phase-1/0002-base-images-and-layers.md), [architecture/03-build-pipeline.md](architecture/03-build-pipeline.md))
+- **Artifact storage:** each deploy produces an immutable `app.img`, stored in S3-style object storage with its version tracked in a database. Two stores, split logically: **internal** (base images, builder image, kernel, `nook-init`) and **user** (app images and snapshots, one namespace per team/app). Builders never hold store credentials. For Phase 1 both stores are separate buckets, with separate credentials, in one object-storage service, and the last five images of each app are kept ([ADR-0012](architecture/decisions/phase-1/0012-artifact-store-details.md)). ([ADR-0003](architecture/decisions/phase-1/0003-raw-ext4-in-object-storage.md), [ADR-0005](architecture/decisions/phase-1/0005-internal-and-user-artifact-stores.md))
+- **Source Deploy build model:** Nook-owned base images (`base-node`, `base-python`) plus per-component layers, packed into ext4 with `mkfs.ext4 -d`. An app with both runtimes uses a combined Node + Python base, a static-only app uses a minimal base, and `nook-init` is baked into every image ([ADR-0013](architecture/decisions/phase-1/0013-base-images-and-nook-init-delivery.md)). Every build runs in its own throwaway microVM ([ADR-0006](architecture/decisions/phase-1/0006-builder-isolation.md)). ([ADR-0002](architecture/decisions/phase-1/0002-base-images-and-layers.md), [architecture/03-build-pipeline.md](architecture/03-build-pipeline.md))
 
 **Why we run our own hosts — [LOCKED]**
 
@@ -285,7 +287,7 @@ We store a raw ext4 `app.img` and boot it with Nook's own kernel and `nook-init`
 - one artifact format for both deploy paths (Container Deploy images are flattened to ext4 and stored the same way);
 - control of unit economics at scale and no dependence on a vendor's image-only model.
 
-Trade-off: Nook takes on the hypervisor operations layer that a managed host would have handled: a KVM-capable host fleet and patching, a scheduler, per-VM networking, snapshot storage, an image cache, and capacity planning. v1 takes longer as a result. Where the hosts run is still open (§15).
+Trade-off: Nook takes on the hypervisor operations layer that a managed host would have handled: a KVM-capable host fleet and patching, a scheduler, per-VM networking, snapshot storage, an image cache, and capacity planning. v1 takes longer as a result. For Phase 1 the host is an AWS VM with nested virtualization ([ADR-0008](architecture/decisions/phase-1/0008-host-location.md)).
 
 Detailed component architecture: [architecture/](architecture/README.md).
 
@@ -358,79 +360,80 @@ Core entities: `User`, `Org` (by SSO domain), `Team`, `App`, `Deployment`, `Runt
 
 ---
 
-## 12. Phases — [PROPOSED]
+## 12. Phases — [LOCKED]
 
-The project and its open decisions are split into phases. Phase 0, the outline of Phase 1 and the choice to keep the CLI and all Source Deploy work in one phase come from the owner; the detail of Phase 1 and all of Phases 2–4 are proposals. Each phase lists what it builds and the decisions it needs (numbers refer to §15). A decision must be made **before its phase starts**. Phase 1 is long, so its list is split into decisions needed to start and decisions needed before the feature they block. The phases only put the v1 scope in §11 in order and drop none of it: v1 is complete at the end of Phase 4. Decision records are filed by phase in [architecture/decisions/](architecture/decisions/README.md).
+The project and its decisions are split into phases, and the owner accepted this plan (ADR-0018). Each phase lists what it builds and the decisions it needs (numbers refer to §15). A decision must be made **before its phase starts**. Phase 1's decisions are in three groups: decided by the owner, defaults, and still needed from the owner. A **default** is a small decision where the simplest option was taken; the owner can change it at any time, and it does not hold up the work. The phases only put the v1 scope in §11 in order and drop none of it: v1 is complete at the end of Phase 4. Decision records are filed by phase in [architecture/decisions/](architecture/decisions/README.md).
 
 | Phase | Goal | Done when |
 |---|---|---|
-| **0 — Docs** (current) | The PRD and architecture docs agree, and Phase 1 can start | Every "needed to start" decision under Phase 1 is made |
-| **1 — CLI and Source Deploy** | One CLI command puts a real project on a microVM on a cloud host, with users kept apart | Two users each deploy a frontend + backend project without a spec, update it, roll it back and keep its data; neither can see or change the other's apps |
+| **0 — Docs** (current) | The docs agree, and Phase 1 can start | The decisions still needed from the owner under Phase 1 are made |
+| **1 — CLI and Source Deploy** | One CLI command puts a real project on a microVM on a cloud host, with teams kept apart | Two teams each deploy a frontend + backend project without writing a spec, update it, roll it back and keep its data; nobody outside a team can see or change its apps |
 | **2 — Sharing** | Colleagues open an app from a link; idle apps cost nothing | A non-builder signs in and uses a shared app; an idle app sleeps and wakes on the next request |
-| **3 — Container Deploy and hardening** | Custom environments; safe to run code from people we don't know | A Dockerfile app deploys; builds are isolated; scan and egress rules are enforced |
+| **3 — Container Deploy and hardening** | Custom environments; safe to run code from people we don't know | A Dockerfile app deploys; scan and egress rules are enforced |
 | **4 — Launch** | Pricing, limits, open source, beta | Design partners use the product under real plans and limits |
 
 **Phase 0 — Docs (current)**
-- **Work:** finish the PRD and architecture docs and remove the contradictions between them.
-- **Decisions:** the "needed to start" list under Phase 1, because those block the first code.
+- **Work:** finish the docs and remove the contradictions between them.
+- **Decisions:** all made. Every Phase 1 decision that needed the owner is recorded below.
 
 **Phase 1 — CLI and Source Deploy**
 - **Builds, in this order:**
-  - One host: a cloud VM with nested virtualization that runs Firecracker, with a minimal control plane beside it.
+  - One host: an AWS VM with nested virtualization that runs Firecracker, with a minimal control plane beside it (ADR-0008).
   - The **M0 spike**: a hard-coded app taken by hand through the whole path, build → `app.img` → object storage → boot → URL.
-  - A CLI that signs in, deploys, lists and deletes apps. No dashboard.
-  - Separate users: each person signs in from the CLI, every app has an owner, and a user can list and change only their own apps.
+  - A CLI that signs in with a Google account and deploys, lists and deletes apps. No dashboard (ADR-0010).
+  - Accounts and teams: a user creates a team and is its admin. The admin adds and removes members and creates and deletes apps, and nobody outside the team can see or change its apps (ADR-0017).
+  - Builds in a throwaway microVM, with a time limit and resource limits, each component built at the path it runs from (ADR-0006, ADR-0014).
   - Deploys of the simplest app: one `server` component described by a spec file.
   - Apps with several components (static + server) behind the in-VM reverse proxy, in both runtimes (TS/JS and Python).
-  - Auto-detection with the ambiguity error.
-  - Updates with immutable versions, health-check cutover and rollback (§7.3.1).
-  - SQLite data that survives redeploys; secrets; logs.
-- **Leaves out:** dashboard and drag-and-drop, sign-in on app URLs, sharing and permissions, scale-to-zero, Container Deploy, image scanning.
+  - Auto-detection, with a one-time question about the layout when Nook cannot tell it (ADR-0007).
+  - Updates with immutable versions, a health check and rollback (§7.3.1). An update stops the old version before the new one starts, so the app is offline for a few seconds (ADR-0025). The last five images of each app are kept (ADR-0012).
+  - SQLite data on a per-app data disk that survives updates (ADR-0025); secrets; logs.
+- **Leaves out:** dashboard and drag-and-drop, sign-in on app URLs, member access and permissions, scale-to-zero, Container Deploy, image scanning, background work.
 - **Limit:** app URLs have no sign-in until Phase 2, so Phase 1 is for our own testing and not for outside users.
-- **Decisions needed to start:**
-  - #11 host: which cloud provider and VM type (ADR-0008)
-  - #15 product name, which sets the CLI command and the spec file name
-  - #16 how a user signs in from the CLI
-  - #14 spec file name and the minimum schema (ADR-0001)
-  - #12 what builds run in during Phase 1; the final answer can wait until Phase 3 (ADR-0006)
-  - #13 where `app.img` files are stored (ADR-0005)
-  - #19 how `nook-init` gets into the VM
-  - #27 building each component at the path it runs from
-  - #17 default VM size
-  - #2 the minimum URL form
-  - #4 the minimum data model: user, app, version
-- **Decisions needed during the phase, before the feature they block:**
-  - #9 layout, ambiguity and component rules (ADR-0007)
-  - #32 which signals detection trusts
-  - #14 the remaining schema details, including the health check
-  - #29 routing rules in the in-VM proxy
-  - #30 spec fields for ports and static builds
-  - #31 supported package managers
-  - #33 background work: workers and scheduled jobs
-  - #19 base images for static-only and mixed-runtime apps
-  - #18 where app data lives
-  - #10 update details
-  - #5 secrets
-  - #20 logs
-  - #21 app deletion and data retention
+- **Decided by the owner:**
+  - #11 the host is an AWS VM with nested virtualization (ADR-0008)
+  - #12 every build runs in a throwaway microVM, with limits, and with open internet access in Phase 1 (ADR-0006)
+  - #27 each component is built inside a root that mirrors the image (ADR-0014)
+  - #13 one object-storage service with separate buckets; the last five images of each app are kept (ADR-0012)
+  - #19 a combined base for two runtimes, a minimal base for static-only apps, and `nook-init` baked into every image (ADR-0013)
+  - #9 Nook asks once about the layout; no cap on server components (ADR-0007)
+  - #16 sign-in with a Google or Microsoft account (ADR-0010)
+  - #4 teams with an admin; member access comes in a later phase (ADR-0017)
+  - #2 app URLs are `<app>.<team>.<domain>`, on a domain the owner is buying (ADR-0016)
+  - #18 each app's data lives on its own data disk (ADR-0025)
+  - #17 one fixed VM size for every app (ADR-0015)
+  - #15 the name stays Nook for v1; the final name is a Phase 4 decision (ADR-0009)
+- **Defaults:**
+  - #14 the spec file is `nook.yaml`; the health check is a connection on the app's port (ADR-0011)
+  - #32 a folder name counts as a signal only with its own manifest (ADR-0019)
+  - #29 paths are passed on unchanged; a static site serves `index.html` for unknown paths (ADR-0021)
+  - #30 Nook sets `$PORT`; static components get `install`, `runtime_version` and build-time env (ADR-0022)
+  - #31 npm and pip only (ADR-0023)
+  - #33 no background work in v1 (ADR-0024)
+  - #10 the update flow as proposed, with a `.nook` file binding a folder to its app (ADR-0026)
+  - #5 secrets from the CLI, as environment variables (ADR-0027)
+  - #20 `nook logs` streams from the host (ADR-0028)
+  - #21 deleting an app removes everything at once (ADR-0029)
+- **Still needed from the owner:** nothing. Every Phase 1 decision that needed the owner is made.
 
 **Phase 2 — Sharing**
-- **Builds:** Google/Microsoft SSO in front of every app URL; orgs by email domain; permission scopes and roles; the dashboard with drag-and-drop upload; scale-to-zero (pause, snapshot, restore).
+- **Builds:** Google/Microsoft SSO in front of every app URL; member access, where a team's admin gives members access; permission scopes and roles; the dashboard with drag-and-drop upload; scale-to-zero (pause, snapshot, restore); a controlled network path for builds.
 - **Decisions needed first:**
-  - #3 roles and scopes
-  - #2 the final URL scheme and custom domains
+  - #3 roles and scopes, and how an admin gives members access
+  - #2 custom domains (ADR-0016)
   - #22 browser-side isolation between apps, and passing the user's identity to the app
-  - #4 the full data model
+  - #4 what Phase 2 adds to the data model (ADR-0017)
   - #23 snapshots: storage, what invalidates one, and whether to start with stop-and-cold-boot
+  - #34 network access for builds (ADR-0044)
 
 **Phase 3 — Container Deploy and hardening**
-- **Builds:** Container Deploy (Dockerfile and prebuilt image, flattened to `app.img`); the image scan gate; isolated builds; egress policy; base-image patching; clean-up of old images and snapshots; more than one host.
+- **Builds:** Container Deploy (Dockerfile and prebuilt image, flattened to `app.img`); the image scan gate; egress policy; base-image patching; clean-up of old snapshots; more than one host.
 - **Decisions needed first:**
   - #24 Container Deploy spec, start command and port rule
   - #28 where the scan step runs
-  - #12 final builder isolation and the package-download path for builds
+  - #12 whether Dockerfile builds use the same builder VM (ADR-0006)
   - #6 egress policy
-  - #13 retention, garbage collection and patch cadence
+  - #13 the base-image patch cadence (ADR-0012)
   - #25 patches for apps that are never redeployed
 
 **Phase 4 — Launch**
@@ -441,6 +444,7 @@ The project and its open decisions are split into phases. Phase 0, the outline o
   - #17 limits per plan
   - #26 free-plan abuse
   - #7 design partners
+  - #15 the final product name (ADR-0009)
 
 ---
 
@@ -467,42 +471,42 @@ The project and its open decisions are split into phases. Phase 0, the outline o
 
 ## 15. Open questions — [OPEN]
 
-§12 assigns every question to the phase it blocks. Questions 15–33 came out of the docs review and were not tracked before.
+§12 assigns every question to the phase it blocks. Questions 15–33 came out of the docs review and were not tracked before; #34 came out of the builder decision (ADR-0006). A question marked **Decided** keeps its number, so that references to it stay valid, and lists what is still open. A question marked **Default** took the simplest option; the owner can change it.
 
 1. **Pricing specifics** (§5, §13) — free-tier limits, per-seat price, enterprise gating.
-2. **URL scheme** (§7.5) — subdomain structure and custom domains.
+2. **URL scheme** (§7.5, ADR-0016) — **Decided:** each app's URL is `<app>.<team>.<domain>`, on a domain the owner is buying. Still open: custom domains (Phase 2).
 3. **Permission granularity** (§7.6) — exact roles/scopes for v1.
-4. **Data model details** (§8.4) — confirm entities/relationships before build.
-5. **Secrets UX** (§7.7) — confirm inclusion in v1.
+4. **Data model details** (§8.4, ADR-0017) — **Decided for Phase 1:** the group is called a team; its admin adds and removes members and creates and deletes apps; the entities are user, team, membership, app and version. Still open: what Phase 2 adds, including how the admin gives members access.
+5. **Secrets UX** (§7.7, ADR-0027) — **Default:** secrets are in Phase 1, set from the CLI and injected as environment variables. The UI follows in Phase 2.
 6. **Egress policy** — v1 default-deny or deferred?
 7. **Design partners** — which 3–5 teams do we build the Phase 4 beta around?
 8. **Pricing model: plans vs pay-as-you-go vs hybrid** — decides whether warm/always-on and CDN are plan features or metered add-ons (§14).
-9. **Source Deploy detection of mixed/monorepo apps** — [PROPOSED] explicit `dir:` per component, conventional folder names as defaults, and a structured error with a draft spec when ambiguous (ADR-0007). Still to confirm: monorepo depth, workspaces, whether v1 caps server components.
-10. **Update/redeploy details** (§7.3.1) — how many versions to retain, how an app is bound to a project folder (`.nook` file vs the app spec), health-check definition, and whether schema migrations get any platform support after v1.
-11. **Host location** (§8.2, ADR-0008) — small-PC development host vs cloud instances with nested
-    virtualization; provider and regions; fleet size for M0.
-12. **Builder isolation** (§9, ADR-0006) — ephemeral microVM (recommended) vs rootless container vs build-in-run-VM; egress/package-cache path for builds; build limits.
-13. **Artifact store details** (ADR-0005) — one object-storage service with separate buckets or two physically separate services; image/snapshot retention and garbage collection; base-image patch cadence.
-14. **Spec file name and schema details** (ADR-0001) — final file name (draft `nook.yaml`), health-check definition, cap on server components.
-15. **Product name** (§16 #1) — "Nook" is being reconsidered. The CLI command, the spec file name and `nook-init` follow from it.
-16. **CLI sign-in and accounts** — how a person signs in from the CLI in Phase 1 (Google/Microsoft sign-in from the start, or a simpler token first) and the minimum account model.
-17. **VM size and limits** — default CPU, memory and disk per app; limits per plan.
-18. **App data location** (§7.4, §7.3.1) — where an app's SQLite file lives relative to the immutable `app.img`, how it survives redeploy and rollback, and how that fits the health-check cutover, during which the old and new VM run at the same time.
-19. **Base images and `nook-init` delivery** — which base image static-only and mixed-runtime apps use; whether `nook-init` is baked into each `app.img` or supplied by the host.
-20. **Logs** — how a builder reads build logs and runtime logs.
-21. **App deletion and data retention** — what deleting an app removes, and how long its images and data are kept.
+9. **Source Deploy detection of mixed/monorepo apps** (ADR-0007) — **Decided:** Nook asks once whether the project is a single folder or has subfolders and, for subfolders, which component lives in which folder; the answers are saved in the spec as `dir:`; v1 does not cap server components. **Default:** Nook asks only when it cannot tell the layout, and an agent gets the questions as an error with a draft spec. Still open: workspaces.
+10. **Update/redeploy details** (§7.3.1, ADR-0026) — **Decided:** the last five images of each app are kept (ADR-0012), and an update stops the old version before the new one starts (#18). **Default:** the rest of the flow as proposed, a `.nook` file binds a folder to its app, and schema migrations get no platform support.
+11. **Host location** (§8.2, ADR-0008) — **Decided:** an AWS VM with nested virtualization. **Default:** one `m7i-flex.large`.
+12. **Builder isolation** (§9, ADR-0006) — **Decided:** every build runs in a throwaway Firecracker microVM, with a time limit and resource limits, and with open internet access in Phase 1. **Default:** the limit values. Still open: whether Dockerfile builds use the same builder VM (Phase 3). What replaces open internet access is #34.
+13. **Artifact store details** (ADR-0012) — **Decided for Phase 1:** one object-storage service with separate buckets and credentials; the last five images of each app are kept. Still open: the base-image patch cadence, moved to a later phase, and snapshot retention (#23).
+14. **Spec file name and schema details** (ADR-0011) — **Default:** the file is `nook.yaml`, the app binding is a `.nook` file, and the health check is a connection on the app's port. The cap on server components is decided: there is none (#9).
+15. **Product name** (§16 #1, ADR-0009) — **Decided for v1:** the name stays "Nook". Still open: the final name, which is decided in Phase 4. The CLI command, the spec file name and `nook-init` follow from it.
+16. **CLI sign-in and accounts** (ADR-0010) — **Decided:** sign-in with a Google or Microsoft account from the start; a user creates a team and adds members by email (#4). **Default:** Google sign-in first, Microsoft after it.
+17. **VM size and limits** (ADR-0015) — **Decided for Phase 1:** one fixed size for every app. **Default:** 1 vCPU, 512 MB of memory, and the app's files plus 1 GB of disk. Still open: limits per plan (Phase 4).
+18. **App data location** (§7.4, §7.3.1, ADR-0025) — **Decided:** each app has its own data disk, separate from `app.img`, which survives updates and rollbacks. Only one VM can hold the disk, so an update stops the old version before the new one starts and the app is offline for a few seconds. **Default:** a 1 GB disk mounted at `/data`, copied to object storage once a day.
+19. **Base images and `nook-init` delivery** (ADR-0013) — **Decided:** a combined Node + Python base for apps with two runtimes, a minimal base for static-only apps, and `nook-init` baked into every `app.img`. **Default:** one Node version and one Python version in Phase 1.
+20. **Logs** (ADR-0028) — **Default:** the build log comes back with the deploy result, and `nook logs` streams an app's output from the host.
+21. **App deletion and data retention** (ADR-0029) — **Default:** deleting an app removes its versions, images, data and secrets at once; only the team's admin can do it.
 22. **Browser-side isolation and user identity** (§7.5, §7.6) — keeping one app's cookies away from another app on a sibling subdomain, certificate coverage for two-level subdomains, and how an app learns which signed-in user sent a request.
 23. **Snapshots** — where snapshots of paused apps are stored, and what happens to a snapshot when the app is redeployed or a secret changes. Also whether the first version skips snapshots and simply stops idle VMs and cold-boots them.
 24. **Container Deploy spec and start command** (§7.2) — what the spec looks like for a container app, how the image's Entrypoint, Cmd and Env survive flattening to ext4, and how the user's process runs under `nook-init`. The port priority in §7.2 is tagged LOCKED but was only a proposal, so it needs confirming too.
 25. **Security patches for deployed apps** — how a patched base image reaches an app that is never redeployed (extends #13).
 26. **Free-plan abuse** — the limits and checks that stop the free plan being used for mining, spam or phishing.
-27. **Build paths** ([architecture/03-build-pipeline.md](architecture/03-build-pipeline.md)) — each component must be built at the path it runs from, because a Python virtualenv records the absolute path it was created at: one built at `/stage/app/venv` fails at `/app/venv`. How the builder arranges that.
+27. **Build paths** (ADR-0014) — **Decided:** the builder unpacks the base image, enters it as its root, and builds each component at `/app/...`, the path it runs from. A Python virtualenv built at one path and moved to another does not run, which is the reason.
 28. **Scan step** (§7.2, §8.3) — where the image scan sits in the pipeline, which §7.2, §8.3 and the build-pipeline doc each order differently; whether Source Deploy images are scanned too. §7.2 also still mentions a registry.
-29. **Routing rules in the in-VM proxy** — whether the route prefix is stripped, so that `/api/users` reaches the backend as `/users`, and whether a static component serves `index.html` for unknown paths so that single-page apps survive a refresh.
-30. **Spec fields for ports and static builds** — the port is written twice, in `start` and in `port`, where injecting `$PORT` would match Container Deploy; static components have no `install`, no `runtime_version` and no build-time env for values such as `VITE_*`.
-31. **Package managers** — only npm and `requirements.txt` have install commands; whether v1 supports pnpm, yarn, uv and Poetry.
-32. **Detection signals** (ADR-0007) — whether a folder name such as `api/` or `server/` counts as a signal by itself. Today it makes an ordinary Express app "ambiguous".
-33. **Background work** — every server component needs a port, so there is no worker or scheduled job. Whether v1 has one, given that scale-to-zero would stop it.
+29. **Routing rules in the in-VM proxy** (ADR-0021) — **Default:** the path is passed on unchanged, so `/api/users` reaches the backend as `/api/users`, and a static component serves `index.html` for unknown paths.
+30. **Spec fields for ports and static builds** (ADR-0022) — **Default:** Nook sets `$PORT` and `port` becomes optional; static components may use `install` and `runtime_version`, and the spec gets build-time environment values.
+31. **Package managers** (ADR-0023) — **Default:** npm and pip only in Phase 1.
+32. **Detection signals** (ADR-0019) — **Default:** a folder name such as `api/` or `server/` counts as a signal only when the folder holds its own manifest.
+33. **Background work** (ADR-0024) — **Default:** none in v1; documented as a limit.
+34. **Network access for builds** (ADR-0044) — Phase 1 builds reach the internet without restriction (#12). Which model replaces that in Phase 2: a package cache run by Nook, an allowlist of registries, or open access with limits.
 
 ---
 
@@ -510,7 +514,7 @@ The project and its open decisions are split into phases. Phase 0, the outline o
 
 | # | Decision | Value |
 |---|---|---|
-| 1 | Product / name | **Nook** — cloud for small software |
+| 1 | Product / name | **Nook** — cloud for small software. The name stays for v1; the final name is decided in Phase 4 (ADR-0009) |
 | 2 | Audience | Small teams; builder wedge → all colleagues |
 | 3 | Business model | Open-core SaaS (hosted business + OSS CLI/SDK/runtime) |
 | 4 | Deploy model | Two deploy paths, unified on microVMs |
@@ -523,3 +527,15 @@ The project and its open decisions are split into phases. Phase 0, the outline o
 | 11 | Auth | Google/Microsoft SSO, org-scoped sharing |
 | 12 | Platform stack | TypeScript (product surface) + Go (control plane) |
 | 13 | MVP scope | Full two-path v1 |
+| 14 | Builder | A throwaway Firecracker microVM per build, with a time limit and resource limits; open internet access in Phase 1 (ADR-0006) |
+| 15 | Layout question | Nook asks once about the project layout and saves the answers in the spec; no cap on server components (ADR-0007) |
+| 16 | Host location | An AWS VM with nested virtualization, for Phase 1 (ADR-0008) |
+| 17 | Sign-in and accounts | Google/Microsoft sign-in from the CLI; a user creates a team and adds members by email (ADR-0010) |
+| 18 | Artifact store | One object-storage service with separate buckets and credentials; the last five images of each app are kept (ADR-0012) |
+| 19 | Base images | A combined Node + Python base for two runtimes; a minimal base for static-only apps; `nook-init` baked into every image (ADR-0013) |
+| 20 | Build paths | Each component is built inside a root that mirrors the image, at the path it runs from (ADR-0014) |
+| 21 | VM size | One fixed size for every app in Phase 1 (ADR-0015) |
+| 22 | URL scheme | `<app>.<team>.<domain>`, on a domain the owner is buying (ADR-0016) |
+| 23 | Team model | The group is called a team; its admin adds and removes members and creates and deletes apps; member access comes later (ADR-0017) |
+| 24 | Phase plan | Phases 0–4 (§12). Decision records come before this PRD, which is a reference guide (ADR-0018) |
+| 25 | App data | A data disk per app, separate from the image; an update stops the old version before the new one starts (ADR-0025) |

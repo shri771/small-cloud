@@ -1,7 +1,7 @@
 # 05 — Runtime: Nook-run Firecracker hosts
 
-Status: self-run Firecracker hosts **Accepted** (ADR-0004). Where those hosts physically run is
-**Open** (ADR-0008). Sections marked *(Proposed)* are design sketches, not decisions.
+Status: self-run Firecracker hosts **Accepted** (ADR-0004). For Phase 1 the host is an AWS VM
+with nested virtualization (ADR-0008, **Accepted**); the instance type and region are **Open**. Sections marked *(Proposed)* are design sketches, not decisions.
 
 ## Why Nook runs its own hosts
 Nook stores a raw ext4 `app.img` and boots it with its own kernel and `nook-init`. That requires
@@ -23,9 +23,11 @@ images would not allow. The cost: Nook now operates the hypervisor layer.
 1. Scheduler picks a host; host agent ensures the app's `app.img` is cached locally.
 2. Create a per-VM writable copy-on-write overlay of the image (the stored image stays immutable).
 3. Start Firecracker under the **jailer** with: Nook's kernel; the overlay as `/dev/vda`;
-   boot args `root=/dev/vda rw init=/sbin/nook-init`; a tap network device.
-4. `nook-init` mounts pseudo filesystems, configures networking, injects env/secrets and the
-   SQLite binding, starts the app processes, and starts the in-VM proxy.
+   the app's data disk as a second drive (ADR-0025); boot args
+   `root=/dev/vda rw init=/sbin/nook-init`; a tap network device.
+4. `nook-init` mounts pseudo filesystems, mounts the data disk at `/data`, configures networking,
+   injects env/secrets and the SQLite binding, starts the app processes, and starts the in-VM
+   proxy.
 5. Router forwards requests to the VM's single port.
 
 ## Scale to zero *(Proposed)*
@@ -41,9 +43,7 @@ their own artifact namespace. Egress policy is enforced at the host network laye
 **Open**, PRD §15 #6).
 
 ## Open questions
-- Hosting: small-PC development host vs cloud instances with nested virtualization; provider and
-  region strategy
-  (ADR-0008).
+- Hosting: the AWS instance type and region (ADR-0008).
 - Snapshot storage: local disk vs object store, and restore latency targets.
 - Host fleet size for M0 and how many apps per host.
 - Redefinition of the M0 spike now that Fly Machines is not the host.
